@@ -10,6 +10,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - run: pip install -r requirements.txt
       - run: docker compose up -d --wait db
       - run: pytest -q --junitxml=pytest.xml
@@ -37,6 +41,8 @@ jobs:
         run: |
           curl -fsS http://localhost:8000/metrics > metrics.txt
           curl -fsS http://localhost:3000/api/health > grafana-health.json
+          curl -fsS -u admin:admin http://localhost:3000/api/dashboards/uid/healthcare-qa > grafana-dashboard.json
+          python -c 'import json; d=json.load(open("grafana-dashboard.json")); assert len(d["dashboard"]["panels"])==3; print("Grafana dashboard verified")'
           docker compose exec -T prometheus wget -qO- 'http://localhost:9090/api/v1/query?query=up' > prometheus.json
           python -c 'import json; r=json.load(open("prometheus.json")); assert any(x["value"][1]=="1" for x in r["data"]["result"])'
       - if: always()
@@ -54,4 +60,5 @@ jobs:
             jmeter.log
             metrics.txt
             grafana-health.json
+            grafana-dashboard.json
             prometheus.json
