@@ -71,3 +71,14 @@ def limited(p=Depends(auth)):
         if len(q)>=5: raise HTTPException(429,"Rate limit exceeded")
         q.append(now)
     return {"status":"ok"}
+
+@app.get("/demo/patients/{id}")
+def demo_patient(id:int,response:Response):
+    response.headers["Access-Control-Allow-Origin"]="https://varun-virtusa-qa-portfolio.vercel.app"
+    response.headers["Vary"]="Origin"
+    response.headers["Cache-Control"]="no-store"
+    if id < 1 or id > 40: raise HTTPException(404,"Not found")
+    with psycopg.connect(DSN) as c:
+        row=c.execute("select id,name from patients where id=%s",(id,)).fetchone()
+    if not row: raise HTTPException(404,"Not found")
+    return {"id":row[0],"name":row[1]}
