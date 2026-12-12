@@ -17,6 +17,28 @@ jobs:
       - run: |
           for i in {1..60}; do curl -fsS http://localhost:8000/health && exit 0; sleep 2; done
           exit 1
+      - name: Prepare local test credentials
+        run: |
+          TOKEN=$(python -c 'from test_api import token; print(token())')
+          echo "::add-mask::$TOKEN"
+          echo "QA_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+      - name: Newman
+        run: npx --yes newman@6 run postman/Healthcare.json --env-var "token=$QA_TOKEN" -r cli,junit --reporter-junit-export newman.xml
+      - name: k6
+        shell: bash
+        run: docker run --rm --network host -e QA_TOKEN -v "$PWD/performance:/scripts:ro" grafana/k6:0.57.0 run /scripts/load.js | tee k6.txt
+      - name: JMeter
+        run: |
+          curl -fsSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz -o /tmp/jmeter.tgz
+          tar -xzf /tmp/jmeter.tgz -C /tmp
+          /tmp/apache-jmeter-5.6.3/bin/jmeter -n -t performance/load.jmx -Jtoken="$QA_TOKEN" -l jmeter.csv -j jmeter.log
+          python -c 'import csv; r=list(csv.DictReader(open("jmeter.csv"))); assert len(r)==100 and all(x["success"]=="true" and x["responseCode"]=="200" for x in r); print("JMeter: 100 successful samples")'
+      - name: Monitoring
+        run: |
+          curl -fsS http://localhost:8000/metrics > metrics.txt
+          curl -fsS http://localhost:3000/api/health > grafana-health.json
+          docker compose exec -T prometheus wget -qO- 'http://localhost:9090/api/v1/query?query=up' > prometheus.json
+          python -c 'import json; r=json.load(open("prometheus.json")); assert any(x["value"][1]=="1" for x in r["data"]["result"])'
       - if: always()
         run: docker compose logs > compose.log
       - uses: actions/upload-artifact@v4
@@ -26,3 +48,10 @@ jobs:
           path: |
             pytest.xml
             compose.log
+            newman.xml
+            k6.txt
+            jmeter.csv
+            jmeter.log
+            metrics.txt
+            grafana-health.json
+            prometheus.json
